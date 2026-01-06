@@ -1,0 +1,1012 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/bluetooth_provider.dart';
+
+class ControlScreen extends StatelessWidget {
+  const ControlScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Control de Bocina'),
+        centerTitle: true,
+        backgroundColor: Colors.purple,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.bluetooth_disabled),
+            onPressed: () async {
+              final provider =
+                  Provider.of<BluetoothProvider>(context, listen: false);
+              await provider.disconnectDevice();
+              if (context.mounted) {
+                Navigator.pop(context);
+              }
+            },
+          ),
+        ],
+      ),
+      body: Consumer<BluetoothProvider>(
+        builder: (context, provider, child) {
+          final device = provider.connectedDevice;
+
+          if (device == null) {
+            return const Center(
+              child: Text('No hay dispositivo conectado'),
+            );
+          }
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Device Info Card
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.speaker,
+                          size: 80,
+                          color: Colors.purple,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          device.name,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                              size: 16,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Conectado',
+                              style: TextStyle(
+                                color: Colors.grey[600],
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Volume Control
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Volumen',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            const Icon(Icons.volume_down),
+                            Expanded(
+                              child: Slider(
+                                value: device.volume.toDouble(),
+                                min: 0,
+                                max: 32, // Volumen máximo confirmado
+                                divisions: 32,
+                                label: '${device.volume}/32',
+                                activeColor: Colors.purple,
+                                onChanged: (value) {
+                                  provider.setVolume(value.toInt());
+                                },
+                              ),
+                            ),
+                            const Icon(Icons.volume_up),
+                          ],
+                        ),
+                        Center(
+                          child: Text(
+                            '${device.volume}/32',
+                            style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.purple,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Power Button
+                Card(
+                  elevation: 6,
+                  color: Colors.red[50],
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Center(
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          await provider.togglePower();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('⚡ Comando de encendido/apagado enviado'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.power_settings_new, size: 32),
+                        label: const Text(
+                          'ENCENDER / APAGAR',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red[700],
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 32,
+                            vertical: 20,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // LED Lights Control
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.lightbulb, color: Colors.amber),
+                            SizedBox(width: 8),
+                            Text(
+                              'Control de Luces LED',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _LightButton(
+                              label: 'Apagar',
+                              color: Colors.grey,
+                              onPressed: () => provider.lightsOff(),
+                            ),
+                            _LightButton(
+                              label: 'Rojo',
+                              color: Colors.red,
+                              onPressed: () => provider.setLightColor(
+                                red: 255,
+                                green: 0,
+                                blue: 0,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Verde',
+                              color: Colors.green,
+                              onPressed: () => provider.setLightColor(
+                                red: 0,
+                                green: 255,
+                                blue: 0,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Azul',
+                              color: Colors.blue,
+                              onPressed: () => provider.setLightColor(
+                                red: 0,
+                                green: 0,
+                                blue: 255,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Amarillo',
+                              color: Colors.yellow,
+                              onPressed: () => provider.setLightColor(
+                                red: 255,
+                                green: 255,
+                                blue: 0,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Morado',
+                              color: Colors.purple,
+                              onPressed: () => provider.setLightColor(
+                                red: 255,
+                                green: 0,
+                                blue: 255,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Cyan',
+                              color: Colors.cyan,
+                              onPressed: () => provider.setLightColor(
+                                red: 0,
+                                green: 255,
+                                blue: 255,
+                              ),
+                            ),
+                            _LightButton(
+                              label: 'Blanco',
+                              color: Colors.white,
+                              onPressed: () => provider.setLightColor(
+                                red: 255,
+                                green: 255,
+                                blue: 255,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Equalizer Control
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.equalizer, color: Colors.deepPurple),
+                            SizedBox(width: 8),
+                            Text(
+                              'Ecualizador',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _EQButton(
+                              label: 'Flat',
+                              eqNumber: 1,
+                              onPressed: () => provider.setEqualizer(0),
+                            ),
+                            _EQButton(
+                              label: 'Jazz',
+                              eqNumber: 2,
+                              onPressed: () => provider.setEqualizer(1),
+                            ),
+                            _EQButton(
+                              label: 'Rock',
+                              eqNumber: 3,
+                              onPressed: () => provider.setEqualizer(2),
+                            ),
+                            _EQButton(
+                              label: 'Pop',
+                              eqNumber: 4,
+                              onPressed: () => provider.setEqualizer(3),
+                            ),
+                            _EQButton(
+                              label: 'Classic',
+                              eqNumber: 5,
+                              onPressed: () => provider.setEqualizer(4),
+                            ),
+                            _EQButton(
+                              label: 'Default',
+                              eqNumber: 6,
+                              onPressed: () => provider.setEqualizer(5),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Input Mode Selection
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.input, color: Colors.teal),
+                            SizedBox(width: 8),
+                            Text(
+                              'Modo de Entrada',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () => provider.setModeBluetooth(),
+                                icon: const Icon(Icons.bluetooth),
+                                label: const Text('Bluetooth'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.blue[700],
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () => provider.setModeAux(),
+                                icon: const Icon(Icons.cable),
+                                label: const Text('AUX'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.orange[700],
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: () => provider.setModeRadio(),
+                                icon: const Icon(Icons.radio),
+                                label: const Text('Radio'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green[700],
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Quick Actions
+                const Text(
+                  'Acciones Rápidas',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ActionButton(
+                        icon: Icons.play_arrow,
+                        label: 'Reproducir',
+                        onPressed: () {
+                          // TODO: Implement play
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _ActionButton(
+                        icon: Icons.pause,
+                        label: 'Pausar',
+                        onPressed: () {
+                          // TODO: Implement pause
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ActionButton(
+                        icon: Icons.skip_previous,
+                        label: 'Anterior',
+                        onPressed: () {
+                          // TODO: Implement previous
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _ActionButton(
+                        icon: Icons.skip_next,
+                        label: 'Siguiente',
+                        onPressed: () {
+                          // TODO: Implement next
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 30),
+
+                // Debug Panel - System Commands (Wireshark)
+                Card(
+                  elevation: 4,
+                  color: Colors.grey[900],
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.bug_report, color: Colors.amber[700]),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Comandos de Sistema (Debug)',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Descubiertos con Wireshark - Usar con precaución',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _SystemCommandButton(
+                              label: '0x80',
+                              command: 0x80,
+                              param1: 0xFA,
+                              param2: 0xEA,
+                              color: Colors.red[800]!,
+                              description: 'ENCENDIDO/APAGADO',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x80,
+                                  0xFA,
+                                  0xEA,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('⚡ Encendido/Apagado activado'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                            _SystemCommandButton(
+                              label: '0x81',
+                              command: 0x81,
+                              param1: 0xFB,
+                              param2: 0xBE,
+                              color: Colors.blue[600]!,
+                              description: 'Modo Bluetooth',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x81,
+                                  0xFB,
+                                  0xBE,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Modo Bluetooth activado'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                            _SystemCommandButton(
+                              label: '0x82',
+                              command: 0x82,
+                              param1: 0xFC,
+                              param2: 0xEC,
+                              color: Colors.green[700]!,
+                              description: 'Modo AUX',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x82,
+                                  0xFC,
+                                  0xEC,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Modo AUX activado'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                            _SystemCommandButton(
+                              label: '0x83',
+                              command: 0x83,
+                              param1: 0x00,
+                              param2: 0x00,
+                              color: Colors.green[700]!,
+                              description: 'Experimental',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x83,
+                                  0x00,
+                                  0x00,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Comando 0x83 enviado (experimental)'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                            _SystemCommandButton(
+                              label: '0x84',
+                              command: 0x84,
+                              param1: 0x03,
+                              param2: 0x6B,
+                              color: Colors.purple[700]!,
+                              description: 'Modo Radio FM',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x84,
+                                  0x03,
+                                  0x6B,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Modo Radio FM activado'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                            _SystemCommandButton(
+                              label: '0x85',
+                              command: 0x85,
+                              param1: 0x00,
+                              param2: 0x00,
+                              color: Colors.purple[700]!,
+                              description: 'Experimental',
+                              onPressed: () async {
+                                await provider.controller?.sendSystemCommand(
+                                  0x85,
+                                  0x00,
+                                  0x00,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Comando 0x85 enviado (experimental)'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            final state =
+                                await provider.controller?.getSystemState();
+                            if (context.mounted && state != null) {
+                              showDialog(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: const Text('Estado del Sistema'),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('Raw: ${state['raw']}'),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                          'Byte 0: 0x${state['byte0'].toRadixString(16).padLeft(2, '0').toUpperCase()} (${state['byte0']})'),
+                                      Text(
+                                          'Byte 1: 0x${state['byte1'].toRadixString(16).padLeft(2, '0').toUpperCase()} (${state['byte1']})'),
+                                      Text(
+                                          'Byte 2: 0x${state['byte2'].toRadixString(16).padLeft(2, '0').toUpperCase()} (${state['byte2']})'),
+                                      Text(
+                                          'Byte 3: 0x${state['byte3'].toRadixString(16).padLeft(2, '0').toUpperCase()} (${state['byte3']})'),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Power: ${state['isPoweredOn'] ? 'ON' : 'OFF'}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: state['isPoweredOn']
+                                              ? Colors.green
+                                              : Colors.red,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('Cerrar'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.info_outline),
+                          label: const Text('Leer Estado del Sistema'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.grey[800],
+                            foregroundColor: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                // Battery Status
+                Card(
+                  elevation: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              device.batteryLevel > 20
+                                  ? Icons.battery_full
+                                  : Icons.battery_alert,
+                              color: device.batteryLevel > 20
+                                  ? Colors.green
+                                  : Colors.red,
+                            ),
+                            const SizedBox(width: 12),
+                            const Text(
+                              'Batería',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '${device.batteryLevel}%',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.purple,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 28),
+          const SizedBox(height: 8),
+          Text(label),
+        ],
+      ),
+    );
+  }
+}
+
+class _LightButton extends StatelessWidget {
+  final String label;
+  final Color color;
+  final VoidCallback onPressed;
+
+  const _LightButton({
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor:
+            color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: color == Colors.white ? Colors.grey : color,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+}
+
+class _SystemCommandButton extends StatelessWidget {
+  final String label;
+  final int command;
+  final int param1;
+  final int param2;
+  final Color color;
+  final String description;
+  final VoidCallback onPressed;
+
+  const _SystemCommandButton({
+    required this.label,
+    required this.command,
+    required this.param1,
+    required this.param2,
+    required this.color,
+    required this.description,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w300,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${param1.toRadixString(16).padLeft(2, '0')}-${param2.toRadixString(16).padLeft(2, '0')}',
+            style: const TextStyle(
+              fontSize: 9,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Botón de Ecualizador
+class _EQButton extends StatelessWidget {
+  final String label;
+  final int eqNumber;
+  final VoidCallback onPressed;
+
+  const _EQButton({
+    required this.label,
+    required this.eqNumber,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(4.0),
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.deepPurple,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'EQ-$eqNumber',
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Botón de Debug compacto
+class _DebugButton extends StatelessWidget {
+  final String label;
+  final Color color;
+  final VoidCallback onPressed;
+  final Color? textColor;
+
+  const _DebugButton({
+    required this.label,
+    required this.color,
+    required this.onPressed,
+    this.textColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: textColor ?? Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(0, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// Helper para enviar comandos raw desde debug
+Future<void> _sendRawCommand(
+  BluetoothProvider provider,
+  BuildContext context,
+  List<int> bytes,
+  String handleName,
+) async {
+  // Por ahora usar sendSystemCommand para handle 0x0024
+  // Para otros handles necesitamos métodos específicos
+  if (bytes.length >= 3 && handleName == 'Handle 0x0024') {
+    await provider.controller?.sendSystemCommand(bytes[0], bytes[1], bytes[2]);
+  } else {
+    // Para otros handles, mostrar mensaje
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('⚠️ $handleName: ${bytes.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase()).join('-')}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+}
