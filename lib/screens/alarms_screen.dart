@@ -40,7 +40,17 @@ class AlarmsScreen extends StatelessWidget {
               // Botón de sincronización de hora
               _buildSyncTimeButton(context, provider),
 
+              // Formato de la pantalla de la bocina (se aplica al sincronizar)
+              _buildClockFormatSwitch(context, provider),
+
               const SizedBox(height: 20),
+
+              // La bocina no permite leer sus alarmas, y cada guardado envía
+              // los dos slots: un slot vacío aquí borra el de la bocina
+              if (provider.alarm1 == null || provider.alarm2 == null) ...[
+                _buildUnknownAlarmsWarning(),
+                const SizedBox(height: 16),
+              ],
 
               // Alarma Slot 1
               _buildAlarmCard(context, provider, 1),
@@ -55,6 +65,72 @@ class AlarmsScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// Aviso: la app no puede leer las alarmas que ya tiene la bocina
+  Widget _buildUnknownAlarmsWarning() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.15),
+        border: Border.all(color: Colors.orange),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: Colors.orange),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Alarms set with the speaker buttons appear here only if the '
+              'app is connected at that moment. The speaker may have others '
+              '(set from another phone or while the app was closed). '
+              'Saving an alarm replaces both slots on the speaker.',
+              style: TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Interruptor 12/24 h: la bocina no informa su formato, así que la app
+  /// lo recuerda y lo aplica en cada sincronización
+  Widget _buildClockFormatSwitch(BuildContext context, BluetoothProvider provider) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text(
+          '24-hour display',
+          style: TextStyle(color: Colors.white),
+        ),
+        subtitle: const Text(
+          'Applied to the speaker each time the time is synced',
+          style: TextStyle(color: Colors.white60, fontSize: 12),
+        ),
+        value: provider.clock24h,
+        activeThumbColor: Colors.deepOrange,
+        onChanged: (value) async {
+          final success = await provider.setClock24h(value);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  success
+                      ? 'Clock set to ${value ? '24' : '12'}-hour display'
+                      : 'Failed to sync time',
+                ),
+                duration: const Duration(seconds: 1),
+                backgroundColor: success ? Colors.green : Colors.red,
+              ),
+            );
+          }
+        },
+      ),
     );
   }
 
@@ -222,15 +298,6 @@ class AlarmsScreen extends StatelessWidget {
             alarm.sound.displayName,
           ),
 
-          if (alarm.sleep != SleepMode.off) ...[
-            const SizedBox(height: 12),
-            _buildInfoRow(
-              Icons.bedtime,
-              'Sleep Timer',
-              alarm.sleep.displayName,
-            ),
-          ],
-
           const SizedBox(height: 20),
 
           // Botones
@@ -381,7 +448,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
   late bool _isPM;
   late AlarmRepeat _repeat;
   late AlarmSound _sound;
-  late SleepMode _sleep;
 
   @override
   void initState() {
@@ -391,7 +457,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       _isPM = widget.alarm!.isPM;
       _repeat = widget.alarm!.repeat;
       _sound = widget.alarm!.sound;
-      _sleep = widget.alarm!.sleep;
     } else {
       final provider = Provider.of<BluetoothProvider>(context, listen: false);
       final defaultAlarm = provider.createDefaultAlarm(widget.slot);
@@ -399,7 +464,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       _isPM = defaultAlarm.isPM;
       _repeat = defaultAlarm.repeat;
       _sound = defaultAlarm.sound;
-      _sleep = defaultAlarm.sleep;
     }
   }
 
@@ -429,11 +493,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
 
             // Selector de sonido
             _buildSoundSelector(),
-
-            const SizedBox(height: 24),
-
-            // Selector de sleep timer
-            _buildSleepSelector(),
 
             const SizedBox(height: 32),
 
@@ -622,22 +681,27 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ...AlarmRepeat.values.map((repeat) {
-              return RadioListTile<AlarmRepeat>(
-                title: Text(
-                  repeat.displayName,
-                  style: const TextStyle(color: Colors.white),
-                ),
-                value: repeat,
-                groupValue: _repeat,
-                activeColor: Colors.deepOrange,
-                onChanged: (value) {
-                  setState(() {
-                    _repeat = value!;
-                  });
-                },
-              );
-            }),
+            RadioGroup<AlarmRepeat>(
+              groupValue: _repeat,
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _repeat = value;
+                });
+              },
+              child: Column(
+                children: AlarmRepeat.values.map((repeat) {
+                  return RadioListTile<AlarmRepeat>(
+                    title: Text(
+                      repeat.displayName,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    value: repeat,
+                    activeColor: Colors.deepOrange,
+                  );
+                }).toList(),
+              ),
+            ),
           ],
         ),
       ),
@@ -661,67 +725,33 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            ...AlarmSound.values.map((sound) {
-              return RadioListTile<AlarmSound>(
-                title: Row(
-                  children: [
-                    Icon(sound.icon, color: Colors.deepOrange, size: 20),
-                    const SizedBox(width: 12),
-                    Text(
-                      sound.displayName,
-                      style: const TextStyle(color: Colors.white),
+            RadioGroup<AlarmSound>(
+              groupValue: _sound,
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _sound = value;
+                });
+              },
+              child: Column(
+                children: AlarmSound.values.map((sound) {
+                  return RadioListTile<AlarmSound>(
+                    title: Row(
+                      children: [
+                        Icon(sound.icon, color: Colors.deepOrange, size: 20),
+                        const SizedBox(width: 12),
+                        Text(
+                          sound.displayName,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                value: sound,
-                groupValue: _sound,
-                activeColor: Colors.deepOrange,
-                onChanged: (value) {
-                  setState(() {
-                    _sound = value!;
-                  });
-                },
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSleepSelector() {
-    return Card(
-      color: Colors.grey[900],
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Sleep Timer',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+                    value: sound,
+                    activeColor: Colors.deepOrange,
+                  );
+                }).toList(),
               ),
             ),
-            const SizedBox(height: 12),
-            ...SleepMode.values.map((sleep) {
-              return RadioListTile<SleepMode>(
-                title: Text(
-                  sleep.displayName,
-                  style: const TextStyle(color: Colors.white),
-                ),
-                value: sleep,
-                groupValue: _sleep,
-                activeColor: Colors.deepOrange,
-                onChanged: (value) {
-                  setState(() {
-                    _sleep = value!;
-                  });
-                },
-              );
-            }),
           ],
         ),
       ),
@@ -738,7 +768,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       repeat: _repeat,
       sound: _sound,
       enabled: true,
-      sleep: _sleep,
     );
 
     final success = await provider.setAlarm(alarm);

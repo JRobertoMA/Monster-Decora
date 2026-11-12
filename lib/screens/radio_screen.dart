@@ -72,7 +72,7 @@ class _RadioScreenState extends State<RadioScreen> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: Colors.deepPurple.withOpacity(0.3),
+        color: Colors.deepPurple.withValues(alpha: 0.3),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -136,7 +136,7 @@ class _RadioScreenState extends State<RadioScreen> {
               activeTrackColor: Colors.deepOrange,
               inactiveTrackColor: Colors.grey[700],
               thumbColor: Colors.white,
-              overlayColor: Colors.deepOrange.withOpacity(0.3),
+              overlayColor: Colors.deepOrange.withValues(alpha: 0.3),
             ),
             child: Slider(
               value: provider.currentFmFrequency,
@@ -349,7 +349,7 @@ class _RadioScreenState extends State<RadioScreen> {
 
                 return Card(
                   margin: const EdgeInsets.only(bottom: 8),
-                  color: isCurrent ? Colors.deepOrange.withOpacity(0.2) : Colors.grey[850],
+                  color: isCurrent ? Colors.deepOrange.withValues(alpha: 0.2) : Colors.grey[850],
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: isCurrent ? Colors.deepOrange : Colors.grey[700],

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bluetooth_provider.dart';
+import '../models/light_preset.dart';
 
 /// Pantalla de control de luces RGB (imitando la app original)
 class LightingScreen extends StatefulWidget {
@@ -84,6 +85,13 @@ class _LightingScreenState extends State<LightingScreen> {
               painter: ColorWheelPainter(),
             ),
 
+            // Marcador del color activo (en su tono, sobre el anillo)
+            if (provider.activeLightHue != null)
+              _buildActiveColorMarker(
+                provider.activeLightHue!,
+                provider.activeLightColor ?? Colors.white,
+              ),
+
             // Círculo negro del centro
             Container(
               width: 120,
@@ -118,7 +126,7 @@ class _LightingScreenState extends State<LightingScreen> {
                   child: CustomPaint(
                     size: const Size(50, 50),
                     painter: PowerIconPainter(
-                      color: _selectedColor,
+                      color: provider.activeLightColor ?? _selectedColor,
                       isOn: provider.ledBrightness > 0,
                     ),
                   ),
@@ -252,91 +260,37 @@ class _LightingScreenState extends State<LightingScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          // Primera fila (4 presets)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _buildPresetButton(
-                provider,
-                presetNumber: 1,
-                color: Colors.purple,
-                icon: Icons.sync,
-                label: 'Cycle',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 2,
-                color: Colors.red,
-                icon: Icons.circle,
-                label: 'Red',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 3,
-                color: Colors.blue,
-                icon: Icons.circle,
-                label: 'Blue',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 4,
-                color: Colors.green,
-                icon: Icons.circle,
-                label: 'Green',
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          // Segunda fila (4 presets)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _buildPresetButton(
-                provider,
-                presetNumber: 5,
-                color: Colors.pink,
-                icon: Icons.circle,
-                label: 'Magenta',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 6,
-                color: Colors.orange,
-                icon: Icons.circle,
-                label: 'Orange',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 7,
-                color: Colors.cyan,
-                icon: Icons.circle,
-                label: 'Cyan',
-              ),
-              _buildPresetButton(
-                provider,
-                presetNumber: 8,
-                color: Colors.white,
-                icon: Icons.circle,
-                label: 'White',
-              ),
-            ],
-          ),
+          // Presets "C-1"…"C-8" de la bocina (colores según el manual)
+          for (final row in [LightPreset.all.sublist(0, 4), LightPreset.all.sublist(4)]) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (final preset in row)
+                  _buildPresetButton(
+                    provider,
+                    preset,
+                    selected: provider.lightPreset == preset.number,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
         ],
       ),
     );
   }
 
-  /// Botón individual de preset de color
+  /// Botón individual de preset de color; el activo lleva borde blanco grueso
   Widget _buildPresetButton(
-    BluetoothProvider provider, {
-    required int presetNumber,
-    required Color color,
-    required IconData icon,
-    required String label,
+    BluetoothProvider provider,
+    LightPreset preset, {
+    required bool selected,
   }) {
+    final isCycle = preset.number == LightPreset.cycle;
+    final isWhite = preset.number == 8;
     return GestureDetector(
       onTap: () {
-        provider.setColorPreset(presetNumber);
+        provider.setColorPreset(preset.number);
       },
       child: Column(
         children: [
@@ -344,32 +298,65 @@ class _LightingScreenState extends State<LightingScreen> {
             width: 50,
             height: 50,
             decoration: BoxDecoration(
-              color: color,
+              color: isCycle ? null : preset.color,
+              gradient: isCycle
+                  ? const SweepGradient(colors: [
+                      Colors.red, Colors.yellow, Colors.green,
+                      Colors.cyan, Colors.blue, Colors.purple, Colors.red,
+                    ])
+                  : null,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white24, width: 2),
+              border: Border.all(
+                color: selected ? Colors.white : Colors.white24,
+                width: selected ? 4 : 2,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: color.withOpacity(0.5),
-                  blurRadius: 8,
-                  spreadRadius: 2,
+                  color: preset.color.withValues(alpha: selected ? 0.9 : 0.5),
+                  blurRadius: selected ? 14 : 8,
+                  spreadRadius: selected ? 3 : 2,
                 ),
               ],
             ),
             child: Icon(
-              icon,
-              color: color == Colors.white ? Colors.black : Colors.white,
+              isCycle ? Icons.sync : (selected ? Icons.check : null),
+              color: isWhite ? Colors.black : Colors.white,
               size: 24,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            label,
+            'C-${preset.number} ${preset.label}',
             style: TextStyle(
-              color: Colors.grey[400],
+              color: selected ? Colors.white : Colors.grey[400],
               fontSize: 10,
+              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Punto del color activo sobre el anillo de la rueda.
+  /// El tono 0° está a la derecha y crece en sentido horario, igual que el
+  /// SweepGradient de [ColorWheelPainter] y que [_handleColorSelection].
+  Widget _buildActiveColorMarker(double hue, Color color) {
+    const ringRadius = (60 + 175) / 2; // mitad del anillo (interior 60, exterior 175)
+    final angle = hue * math.pi / 180;
+    return Transform.translate(
+      offset: Offset(math.cos(angle) * ringRadius, math.sin(angle) * ringRadius),
+      child: IgnorePointer(
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 4),
+            boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 6)],
+          ),
+        ),
       ),
     );
   }

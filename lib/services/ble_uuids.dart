@@ -130,6 +130,11 @@ class BleUuids {
   /// Formato: [YY][(DayOfWeek<<4)|MM][DD][HH][mm][SS]
   static const String d5ClockWriteChar = "1dbcfc27-9bf0-7893-0149-55a4dbff0000";
 
+  /// Característica de lectura del reloj (READ, NOTIFY), handle 0x0047
+  /// Confirmada por captura HCI. Devuelve siempre 05-00-00-00-00-00:
+  /// no refleja la hora actual de la bocina
+  static const String d5ClockReadChar = "b3c281ef-12dd-cdb3-1e4a-4b65dcff0000";
+
   // ═══════════════════════════════════════════════════════════════
   // CARACTERÍSTICAS - SERVICIO D6 (ALARMAS)
   // ═══════════════════════════════════════════════════════════════
@@ -141,7 +146,9 @@ class BleUuids {
   /// Característica: alarmclock_set_rd (READ, NOTIFY)
   /// Lee configuración de alarmas
   /// Valor actual: 00-05-00-00-00-00
-  static const String d6AlarmReadChar = "1ef50cc1-7c44-9a85-a74e-acfdddeff0000";
+  /// Handle 0x004f (confirmado por captura HCI). Devuelve siempre ese valor:
+  /// no refleja las alarmas guardadas, no sirve para verificar escrituras
+  static const String d6AlarmReadChar = "1ef50cc1-7c44-9a85-a74e-acfddeff0000";
 
   // ═══════════════════════════════════════════════════════════════
   // CARACTERÍSTICAS - SERVICIO D8 (PASS-THROUGH)
@@ -197,8 +204,8 @@ class BleUuids {
   static const int commandPower = 0x80;  // Encendido/Apagado del dispositivo
 
   // Comandos desconocidos
-  static const int command83 = 0x83;     // Propósito: Por determinar (experimental)
-  static const int command85 = 0x85;     // Propósito: Por determinar (experimental)
+  static const int command83 = 0x83;     // 83 00 00: muestra la fuente actual en la pantalla (verificado)
+  static const int command85 = 0x85;     // 85 00 00: cambia a Radio FM y pone el EQ en Flat (verificado)
 
   // ═══════════════════════════════════════════════════════════════
   // ESTADO DE ENCENDIDO (POWER STATE)
@@ -506,6 +513,67 @@ class BleUuids {
     }
 
     return 87.5 + (freqByte - 0x6B) * 0.1;
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // RELOJ (D5)
+  // ═══════════════════════════════════════════════════════════════
+
+  /// Comando de reloj (6 bytes): [YY, (díaSemanaISO << 4) | mes, día, hora, min, seg]
+  ///
+  /// La hora va en 24 h (0-23). El bit 7 de la hora elige el formato de la
+  /// pantalla: 1 = 24 h, 0 = 12 h (verificado en la bocina, 2026-11-10).
+  /// La bocina no informa el formato, así que cada sincronización lo impone.
+  static List<int> createClockCommand(DateTime now, {bool use24h = false}) {
+    return [
+      now.year - 2000,
+      (now.month & 0x0F) | ((now.weekday & 0x0F) << 4), // ISO: 1=lun … 7=dom
+      now.day,
+      now.hour | (use24h ? 0x80 : 0x00),
+      now.minute,
+      now.second,
+    ];
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // ECUALIZADOR - BYTE DE TONO (byte 6)
+  // ═══════════════════════════════════════════════════════════════
+
+  /// Byte 6 del EQ: dos ajustes de tono, uno por nibble (probablemente bass y
+  /// treble). Cada nibble va de 1 a 13 = −6…+6, con 7 = 0.
+  /// Verificado en la bocina (captura HCI, 2026-11-10).
+  static const int eqToneNeutral = 0x77;
+
+  /// Un nibble fuera de 1–13 (por ejemplo 0x00) hace que la bocina emita un
+  /// pitido agudo muy fuerte: nunca enviarlo.
+  static bool isValidEqTone(int tone) {
+    if (tone < 0 || tone > 0xFF) return false;
+    final hi = tone >> 4;
+    final lo = tone & 0x0F;
+    return hi >= 1 && hi <= 13 && lo >= 1 && lo <= 13;
+  }
+
+  /// Rango de cada ajuste de tono (bass y treble)
+  static const int eqToneMin = -6;
+  static const int eqToneMax = 6;
+
+  /// Treble (agudos, "t" en la pantalla) = nibble alto − 7
+  static int eqTreble(int tone) => (tone >> 4) - 7;
+
+  /// Bass (graves, "b" en la pantalla) = nibble bajo − 7
+  static int eqBass(int tone) => (tone & 0x0F) - 7;
+
+  /// Arma el byte de tono; cada valor se recorta a −6…+6
+  static int eqToneFrom({required int treble, required int bass}) {
+    final t = treble.clamp(eqToneMin, eqToneMax) + 7;
+    final b = bass.clamp(eqToneMin, eqToneMax) + 7;
+    return (t << 4) | b;
+  }
+
+  /// Comando de EQ (7 bytes) que conserva el tono actual.
+  /// Un [tone] inválido se reemplaza por [eqToneNeutral].
+  static List<int> createEqCommand(int preset, {int tone = eqToneNeutral}) {
+    return [preset, 0x00, 0x00, 0x00, 0x00, 0x00, isValidEqTone(tone) ? tone : eqToneNeutral];
   }
 
   /// Redondea frecuencia al incremento más cercano (0.1 MHz)

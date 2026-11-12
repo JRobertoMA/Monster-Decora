@@ -11,6 +11,45 @@ class MonsterZoneController {
 
   MonsterZoneController(this.device);
 
+  /// Byte de tono del EQ vigente (bass/treble, ver [BleUuids.createEqCommand]).
+  /// Se reenvía en cada cambio de preset.
+  int eqTone = BleUuids.eqToneNeutral;
+
+  /// Último tono que INFORMÓ la bocina (lectura o aviso). La bocina aplica las
+  /// escrituras de la app, pero este valor solo cambia con sus propios
+  /// controles, así que puede quedar viejo (captura HCI, 2026-11-10).
+  int eqToneReported = BleUuids.eqToneNeutral;
+
+  /// Procesa un valor de EQ leído o notificado por la bocina.
+  ///
+  /// Solo un valor DISTINTO del último informado es un cambio real hecho en la
+  /// bocina. Al suscribirse, flutter_blue_plus reemite el último valor leído;
+  /// tomarlo como cambio pisaría el tono restaurado al conectar.
+  void onEqReport(List<int> value) {
+    if (value.length < 7 || !BleUuids.isValidEqTone(value[6])) return;
+    if (value[6] == eqToneReported) return;
+    eqTone = value[6];
+    eqToneReported = value[6];
+  }
+
+  /// Decide el tono vigente al conectar.
+  ///
+  /// [savedWritten] / [savedReported]: lo último que escribió la app y lo que
+  /// informaba la bocina en ese momento. Si la bocina sigue informando lo
+  /// mismo, nadie tocó la perilla desde entonces y vale lo escrito por la app.
+  static int resolveEqTone({
+    required int reported,
+    int? savedWritten,
+    int? savedReported,
+  }) {
+    if (savedWritten != null &&
+        savedReported == reported &&
+        BleUuids.isValidEqTone(savedWritten)) {
+      return savedWritten;
+    }
+    return reported;
+  }
+
   // ═══════════════════════════════════════════════════════════════
   // CONTROL DE VOLUMEN
   // ═══════════════════════════════════════════════════════════════
@@ -264,13 +303,15 @@ class MonsterZoneController {
 
       final value = await lightChar.read();
 
-      if (value.length >= 5) {
+      // Mismo formato que los avisos (verificado): [W, R, G, B, 02, preset, brillo]
+      if (value.length >= 7) {
         final state = {
-          'mode': value[0],
-          'red': value[1],
-          'green': value[2],
-          'blue': value[3],
-          'brightness': value[4],
+          'w': value[0],
+          'r': value[1],
+          'g': value[2],
+          'b': value[3],
+          'mode': value[5],
+          'brightness': value[6],
         };
 
         developer.log(
@@ -316,9 +357,9 @@ class MonsterZoneController {
             throw Exception('EQ write characteristic not found'),
       );
 
-      // Formato confirmado por Fase 2: [preset, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+      // Formato: [preset, 00, 00, 00, 00, 00, tono]; el tono se conserva
       // Handle: 0x0034 (7 bytes, NO 6 bytes)
-      final eqBytes = [preset, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+      final eqBytes = BleUuids.createEqCommand(preset, tone: eqTone);
 
       await eqChar.write(eqBytes);
 
@@ -360,7 +401,8 @@ class MonsterZoneController {
 
       final value = await eqChar.read();
 
-      if (value.isNotEmpty) {
+      onEqReport(value);
+      if (value.isNotEmpty && value[0] <= 5) {
         final preset = value[0];
         developer.log(
           'Current EQ preset: $preset',
@@ -483,8 +525,9 @@ class MonsterZoneController {
 
       await lightChar.write(rgbBytes);
 
-      print(
-        '[MonsterZoneController] RGB (Monster) set to W=$w R=$r G=$g B=$b (brightness: $brightness)',
+      developer.log(
+        'RGB (Monster) set to W=$w R=$r G=$g B=$b (brightness: $brightness)',
+        name: 'MonsterZoneController',
       );
 
       return true;
@@ -803,9 +846,9 @@ class MonsterZoneController {
   static const int systemCommand80 = 0x80; // Propósito: Por determinar
   static const int systemCommand81 = 0x81; // Modo Bluetooth
   static const int systemCommand82 = 0x82; // Modo AUX
-  static const int systemCommand83 = 0x83; // Propósito: Por determinar (experimental)
+  static const int systemCommand83 = 0x83; // 83 00 00: muestra la fuente actual en la pantalla (verificado)
   static const int systemCommand84 = 0x84; // Modo Radio FM
-  static const int systemCommand85 = 0x85; // Propósito: Por determinar (experimental)
+  static const int systemCommand85 = 0x85; // 85 00 00: cambia a Radio FM y pone el EQ en Flat (verificado)
 
   // ═══════════════════════════════════════════════════════════════
   // MODOS DE ENTRADA (CONFIRMADOS)
@@ -847,8 +890,9 @@ class MonsterZoneController {
   /// - 5: Default
   ///
   /// Handle: 0x0034 (D2 EQ Write)
-  /// Formato: 7 bytes [preset, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-  Future<bool> setEqPreset(int preset) async {
+  /// Formato: 7 bytes [preset, 00, 00, 00, 00, 00, tono]
+  /// [tone] cambia bass/treble; si se omite, se conserva [eqTone].
+  Future<bool> setEqPreset(int preset, {int? tone}) async {
     if (preset < 0 || preset > 5) {
       developer.log(
         'Invalid EQ preset: $preset. Must be 0-5',
@@ -875,9 +919,11 @@ class MonsterZoneController {
             throw Exception('EQ write characteristic not found'),
       );
 
-      // Formato: 7 bytes [preset, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-      final command = [preset, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+      // Formato: [preset, 00, 00, 00, 00, 00, tono]
+      final command = BleUuids.createEqCommand(preset, tone: tone ?? eqTone);
       await eqChar.write(command);
+      // La bocina no notifica escrituras de la app: guardar el tono enviado
+      eqTone = command[6];
 
       final presetNames = ['Flat', 'Jazz', 'Rock', 'Pop', 'Classic', 'Default'];
       developer.log(
@@ -1294,6 +1340,53 @@ class MonsterZoneController {
   // SUSCRIPCIÓN A NOTIFICACIONES
   // ═══════════════════════════════════════════════════════════════
 
+  /// Diagnóstico: características con NOTIFY cuyo uso no se conoce.
+  /// Clave = nombre corto para los logs.
+  static const Map<String, List<String>> diagnosticNotifyChars = {
+    'D5 clock 0x0047': [BleUuids.monsterServiceD5, BleUuids.d5ClockReadChar],
+    'D8 pass-through 0x0057': [BleUuids.monsterServiceD8, BleUuids.d8PassThroughReadChar],
+  };
+
+  /// Suscribe a una característica y emite los bytes crudos de cada aviso
+  Stream<List<int>> subscribeToRawNotifications(
+    String serviceUuid,
+    String characteristicUuid,
+  ) {
+    return _characteristicStream(serviceUuid, characteristicUuid);
+  }
+
+  /// Suscribe a los avisos de alarmas (handle 0x004f).
+  ///
+  /// La bocina los envía al configurar alarmas con sus botones, con el mismo
+  /// formato de 6 bytes que [setAlarms] (ver [Alarm.fromBytes]). La LECTURA de
+  /// esta característica devuelve siempre `00 05 00 00 00 00`: solo sirven los avisos.
+  Stream<List<int>> subscribeToAlarmNotifications() async* {
+    await for (final value in _characteristicStream(
+      BleUuids.monsterServiceD6,
+      BleUuids.d6AlarmReadChar,
+    )) {
+      if (value.length >= 6) yield value;
+    }
+  }
+
+  /// Suscribe a notificaciones de EQ (handle 0x0037)
+  ///
+  /// La bocina notifica cada cambio de preset, también desde sus botones.
+  /// Formato (captura HCI): [preset, 00, 00, 00, 00, 00, tono]; ver
+  /// [BleUuids.createEqCommand]. Actualiza [eqTone].
+  Stream<int> subscribeToEqNotifications() async* {
+    await for (final value in _characteristicStream(
+      BleUuids.monsterServiceD2,
+      BleUuids.d2EqReadChar,
+    )) {
+      onEqReport(value);
+      if (value.isNotEmpty && value[0] <= 5) {
+        developer.log('EQ changed: ${value[0]}', name: 'MonsterZoneController');
+        yield value[0];
+      }
+    }
+  }
+
   /// Suscribe a notificaciones de volumen (handle 0x002f)
   ///
   /// Retorna un Stream con el nivel de volumen (0-32) cada vez que cambia
@@ -1351,11 +1444,11 @@ class MonsterZoneController {
       await for (var value in systemReadChar.lastValueStream) {
         if (value.length >= 3) {
           final hexValue = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ');
-          print('[MonsterZoneController] System notification: $hexValue');
+          developer.log('System notification: $hexValue', name: 'MonsterZoneController');
 
           // Detectar Standby usando helper function
           if (BleUuids.isStandbyNotification(value)) {
-            print('[MonsterZoneController] Device entered Standby mode');
+            developer.log('Device entered Standby mode', name: 'MonsterZoneController');
             yield {
               'type': 'standby',
               'data': true,
@@ -1368,7 +1461,7 @@ class MonsterZoneController {
           else if (value.length >= 4 && value[0] == 0x84 && (value[1] == 0x03 || value[1] == 0x04) && value[3] == 0x0A) {
             final frequency = BleUuids.parseFmNotification(value);
             if (frequency != null) {
-              print('[MonsterZoneController] FM frequency changed: ${frequency.toStringAsFixed(1)} FM (protocol: 0x${value[1].toRadixString(16)}, byte: 0x${value[2].toRadixString(16)})');
+              developer.log('FM frequency changed: ${frequency.toStringAsFixed(1)} FM (protocol: 0x${value[1].toRadixString(16)}, byte: 0x${value[2].toRadixString(16)})', name: 'MonsterZoneController');
               yield {
                 'type': 'fm_frequency',
                 'data': frequency,
@@ -1392,7 +1485,7 @@ class MonsterZoneController {
                 mode = 'unknown_active';
                 break;
             }
-            print('[MonsterZoneController] Device powered ON - mode: $mode');
+            developer.log('Device powered ON - mode: $mode', name: 'MonsterZoneController');
             yield {
               'type': 'power_on',
               'data': true,
@@ -1466,43 +1559,22 @@ class MonsterZoneController {
   ///
   /// IMPORTANTE: Byte 1 contiene el mes en el nibble bajo (bits 0-3)
   /// y el día de la semana en el nibble alto (bits 4-7)
-  Future<bool> syncTime() async {
+  /// [use24h] cambia la pantalla de la bocina a formato 24 h (bit 7 de la
+  /// hora); sin él la bocina vuelve a 12 h. Ver [BleUuids.createClockCommand].
+  Future<bool> syncTime({bool use24h = false}) async {
     try {
       final now = DateTime.now();
+      final command = BleUuids.createClockCommand(now, use24h: use24h);
 
-      // IMPORTANTE: El protocolo usa ISO weekday directamente!
-      // DateTime.weekday usa formato ISO (1=Lunes, 2=Martes, ..., 7=Domingo)
-      // La app oficial envía ISO weekday, NO el formato Monster
-      // Ejemplo: 2025-12-12 (Viernes) → ISO=5, Monster=6, pero app oficial envía 5
-      int dayOfWeek = now.weekday; // Usar ISO directamente (1=Lun, 5=Vie, 7=Dom)
-
-      // Byte 1 combina mes (nibble bajo) y día de semana (nibble alto)
-      int byte1 = (now.month & 0x0F) | ((dayOfWeek & 0x0F) << 4);
-
-      // Byte 3: Hora
-      // El dispositivo usa formato 24h (0-23).
-      // 00:00 (12 AM) -> 0x00
-      // 12:00 (12 PM) -> 0x0C
-      int hour = now.hour;
-
-      final command = [
-        now.year - 2000, // Byte 0: Año (2 dígitos)
-        byte1, // Byte 1: (DayOfWeek << 4) | Month
-        now.day, // Byte 2: Día (1-31)
-        hour, // Byte 3: Hora (formato 24h)
-        now.minute, // Byte 4: Minuto (0-59)
-        now.second, // Byte 5: Segundo (0-59)
-      ];
-
-      print('[MonsterZoneController] Syncing time: ${now.toString()}');
-      print('[MonsterZoneController] Time command: ${command.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}');
+      developer.log('Syncing time: ${now.toString()}', name: 'MonsterZoneController');
+      developer.log('Time command: ${command.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}', name: 'MonsterZoneController');
 
       final services = await device.discoverServices();
-      print('[MonsterZoneController] Services discovered: ${services.length}');
+      developer.log('Services discovered: ${services.length}', name: 'MonsterZoneController');
 
       // Listar todos los servicios para debug
       for (var service in services) {
-        print('[MonsterZoneController]   Service: ${service.uuid}');
+        developer.log('  Service: ${service.uuid}', name: 'MonsterZoneController');
       }
 
       final clockService = services.firstWhere(
@@ -1511,11 +1583,11 @@ class MonsterZoneController {
             BleUuids.monsterServiceD5.toLowerCase(),
         orElse: () => throw Exception('Clock service (D5) not found'),
       );
-      print('[MonsterZoneController] Clock service found: ${clockService.uuid}');
+      developer.log('Clock service found: ${clockService.uuid}', name: 'MonsterZoneController');
 
       // Listar características del servicio D5
       for (var char in clockService.characteristics) {
-        print('[MonsterZoneController]   Characteristic: ${char.uuid}, properties: ${char.properties}');
+        developer.log('  Characteristic: ${char.uuid}, properties: ${char.properties}', name: 'MonsterZoneController');
       }
 
       final clockChar = clockService.characteristics.firstWhere(
@@ -1525,14 +1597,14 @@ class MonsterZoneController {
         orElse: () =>
             throw Exception('Clock write characteristic not found'),
       );
-      print('[MonsterZoneController] Clock characteristic found: ${clockChar.uuid}');
+      developer.log('Clock characteristic found: ${clockChar.uuid}', name: 'MonsterZoneController');
 
       // IMPORTANTE: El APK usa Write Command (Opcode 0x52) sin respuesta
       await clockChar.write(command, withoutResponse: true);
-      print('[MonsterZoneController] Time synced successfully via D5 service');
+      developer.log('Time synced successfully via D5 service', name: 'MonsterZoneController');
       return true;
     } catch (e) {
-      print('[MonsterZoneController] Error syncing time: $e');
+      developer.log('Error syncing time: $e', name: 'MonsterZoneController');
       return false;
     }
   }
@@ -1576,7 +1648,8 @@ class MonsterZoneController {
             throw Exception('Alarm write characteristic not found'),
       );
 
-      await alarmChar.write(command, withoutResponse: true);
+      // Con respuesta: si la bocina rechaza el valor, devuelve un error ATT
+      await alarmChar.write(command);
       developer.log(
         'Alarms configured successfully via D6 service',
         name: 'MonsterZoneController',

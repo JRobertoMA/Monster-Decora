@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bluetooth_provider.dart';
@@ -7,6 +8,7 @@ import 'lighting_screen.dart';
 import 'source_screen.dart';
 import 'alarms_screen.dart';
 import 'scan_screen.dart';
+import 'debug_screen.dart';
 
 /// Pantalla principal con navegación inferior (imitando la app original)
 class HomeScreen extends StatefulWidget {
@@ -57,6 +59,16 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: _handleBackPress,
             tooltip: 'Back to devices',
           ),
+          actions: [
+            if (kDebugMode)
+              IconButton(
+                icon: const Icon(Icons.bug_report),
+                tooltip: 'Diagnóstico BLE',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const DebugScreen()),
+                ),
+              ),
+          ],
         ),
         body: Column(
           children: [
@@ -84,8 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
           return const SizedBox.shrink();
         }
 
-        final volume = provider.connectedDevice!.volume ?? 0;
-        final volumePercent = (volume * 100 / 32).round();
+        final volume = provider.connectedDevice!.volume;
 
         return Container(
           color: Colors.grey[800],

@@ -31,7 +31,7 @@ Si te interesa cómo funciona el protocolo de comunicación o quieres contribuir
 
 ## 🚀 Instalación
 
-Descarga la última versión (APK) desde la sección de [Releases](https://github.com/yuutomugetsu/monster-zone-controller/releases).
+Descarga la última versión (APK) desde la sección de [Releases](https://github.com/JRobertoMA/Monster-Decora/releases).
 
 ### Requisitos
 *   Android 8.0 o superior.

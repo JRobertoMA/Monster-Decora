@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bluetooth_provider.dart';
+import '../services/ble_uuids.dart';
 
 /// Pantalla de presets de ecualizador (imitando la app original)
 class EqPresetsScreen extends StatefulWidget {
@@ -19,6 +20,10 @@ class _EqPresetsScreenState extends State<EqPresetsScreen> {
     {'name': 'EQ-5 Classic', 'bars': [4, 3, 2, 2, 2, 2, 2, 3, 4, 4]},
     {'name': 'EQ-6 Default', 'bars': [3, 3, 3, 3, 3, 3, 3, 3, 3, 3]},
   ];
+
+  /// Valor mostrado mientras se arrastra un control (null = usar el de la bocina)
+  int? _dragBass;
+  int? _dragTreble;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +62,29 @@ class _EqPresetsScreenState extends State<EqPresetsScreen> {
             // Visualizador de ecualizador (barras naranjas)
             _buildEqVisualizer(_presets[provider.currentEqPreset]['bars']),
 
-            const SizedBox(height: 30),
+            const SizedBox(height: 16),
+
+            // Bass y treble (byte de tono del EQ)
+            _buildToneSlider(
+              label: 'Bass',
+              value: _dragBass ?? provider.eqBass,
+              onChanged: (v) => setState(() => _dragBass = v),
+              onChangeEnd: (v) {
+                setState(() => _dragBass = null);
+                provider.setEqBass(v);
+              },
+            ),
+            _buildToneSlider(
+              label: 'Treble',
+              value: _dragTreble ?? provider.eqTreble,
+              onChanged: (v) => setState(() => _dragTreble = v),
+              onChangeEnd: (v) {
+                setState(() => _dragTreble = null);
+                provider.setEqTreble(v);
+              },
+            ),
+
+            const SizedBox(height: 8),
 
             // Lista de presets
             Expanded(
@@ -76,10 +103,51 @@ class _EqPresetsScreenState extends State<EqPresetsScreen> {
     );
   }
 
+  /// Control deslizante de −6 a +6 para bass o treble
+  Widget _buildToneSlider({
+    required String label,
+    required int value,
+    required ValueChanged<int> onChanged,
+    required ValueChanged<int> onChangeEnd,
+  }) {
+    final text = value > 0 ? '+$value' : '$value';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 56,
+            child: Text(label, style: const TextStyle(color: Colors.white)),
+          ),
+          Expanded(
+            child: Slider(
+              value: value.toDouble(),
+              min: BleUuids.eqToneMin.toDouble(),
+              max: BleUuids.eqToneMax.toDouble(),
+              divisions: BleUuids.eqToneMax - BleUuids.eqToneMin,
+              label: text,
+              activeColor: Colors.deepOrange,
+              onChanged: (v) => onChanged(v.round()),
+              onChangeEnd: (v) => onChangeEnd(v.round()),
+            ),
+          ),
+          SizedBox(
+            width: 32,
+            child: Text(
+              text,
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Visualizador de ecualizador con barras
   Widget _buildEqVisualizer(List<int> bars) {
     return Container(
-      height: 180,
+      height: 150,
       padding: const EdgeInsets.symmetric(horizontal: 40),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -102,7 +170,7 @@ class _EqPresetsScreenState extends State<EqPresetsScreen> {
 
         return Container(
           width: 16,
-          height: 28,
+          height: 22,
           margin: const EdgeInsets.only(bottom: 4),
           decoration: BoxDecoration(
             color: isActive ? Colors.deepOrange : Colors.grey[800],
